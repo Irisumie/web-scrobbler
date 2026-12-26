@@ -795,8 +795,9 @@ export const ytTitleRegExps = [
  * Markers indicating the text around them names the original artist or the
  * cover singer rather than the track title.
  */
+// "Cover Me Up" and "Covered in Rain" are titles, not performer credits.
 const ytCoverMarkerRegExp =
-	/\bcovers?\b|\bcovered\b|カバー|歌ってみた|唄ってみた|うたってみた|弾いてみた/i;
+	/\bcover(?:ed)?\s+by\b|[(（]\s*(?:[\w-]+\s+)?cover\s*[)）]|カバー|歌ってみた|唄ってみた|うたってみた|弾いてみた/i;
 const ytQuotedCoverRegExp =
 	/^[『｢「](.+?)[」｣』]\s*(?:[-–—]+\s*)?cover(?:ed)?\s+by\s+(.+)$/i;
 const ytTrackArtistSlashRegExp = /／|\s+\/\/?\s+/;
@@ -886,7 +887,7 @@ function findYtSplitPoint(
  * @param track - Track title
  * @returns Track title without its romanized duplicate
  */
-function stripYtRomanization(track: string): string {
+export function stripYtRomanization(track: string): string {
 	const afterSlash = /^(.*?)\s*[/／]\s*([^/／]+)$/.exec(track);
 	if (
 		afterSlash &&

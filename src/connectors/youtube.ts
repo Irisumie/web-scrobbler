@@ -1,5 +1,6 @@
 import type { BaseState, TrackInfoWithAlbum } from '@/core/types';
 import { isYouTubeChannelId } from '@/util/youtube-channel-id';
+import { parseYouTubeCover } from '@/util/youtube-cover';
 
 export {};
 
@@ -86,6 +87,7 @@ const getTrackInfoFromYoutubeMusicCache: {
 		done?: boolean;
 		recognisedByYtMusic?: boolean;
 		videoId?: string | null;
+		author?: string;
 		currentTrackInfo?: YouTubeTrackInfo;
 	};
 } = {};
@@ -487,17 +489,16 @@ function getTrackInfoFromYoutubeMusic(): YouTubeTrackInfo | undefined {
 			return {};
 		}
 
-		if (getTrackInfoFromYoutubeMusicCache[videoId ?? ''].done) {
-			// already ran!
-			const info =
-				getTrackInfoFromYoutubeMusicCache[videoId ?? '']
-					.currentTrackInfo;
+		const cached = getTrackInfoFromYoutubeMusicCache[videoId ?? ''];
+		if (cached.done) {
+			const info = cached.currentTrackInfo;
 			const channelName = getChannelName(false);
-			// OMV responses can use the uploader for the artist field.
+			// Compare the original author, before removing channel branding.
 			if (
 				info?.artist &&
+				cached.author &&
 				channelName &&
-				cleanChannelArtist(info.artist) !==
+				cleanChannelArtist(cached.author) !==
 					cleanChannelArtist(channelName)
 			) {
 				return { ...info, artistIsCredited: true };
@@ -555,22 +556,32 @@ function getTrackInfoFromYoutubeMusic(): YouTubeTrackInfo | undefined {
 				videoInfo.videoDetails?.musicVideoType ===
 				'MUSIC_VIDEO_TYPE_OMV'
 			) {
-				const { author, title } = videoInfo.videoDetails;
-				const trailingCredit =
-					typeof author === 'string' && typeof title === 'string'
-						? Util.parseYtTitleWithTrailingArtist(
-								title,
-								cleanChannelArtist(author),
-							)
-						: null;
-				getTrackInfoFromYoutubeMusicCache[
-					videoId ?? ''
-				].currentTrackInfo = trailingCredit
+				const { author, title, shortDescription } =
+					videoInfo.videoDetails;
+				if (typeof author !== 'string' || typeof title !== 'string') {
+					return;
+				}
+				const cached = getTrackInfoFromYoutubeMusicCache[videoId ?? ''];
+				cached.author = author;
+				const channelArtist = cleanChannelArtist(author);
+				const cover = getCoverInfo(
+					title,
+					channelArtist,
+					typeof shortDescription === 'string'
+						? shortDescription
+						: null,
+				);
+				if (cover) {
+					cached.currentTrackInfo = cover;
+					return;
+				}
+				const trailingCredit = Util.parseYtTitleWithTrailingArtist(
+					title,
+					channelArtist,
+				);
+				cached.currentTrackInfo = trailingCredit
 					? { ...trailingCredit, artistIsCredited: true }
-					: {
-							artist: author,
-							track: title,
-						};
+					: { artist: author, track: title };
 			}
 		})
 		.catch((err) => {
@@ -675,7 +686,7 @@ function cleanChannelArtist(channelName: string) {
 	 * or run straight onto the name (`日南めいHinami Mei`).
 	 */
 	const romanizedTail =
-		/^(.*[぀-ヿ一-鿿])(?:\s+-\s+|\s*)[A-Za-z][A-Za-z0-9\s'’.&-]*$/.exec(
+		/^(.*[぀-ヿ一-鿿])(?:\s+-\s*|\s*)[A-Za-z][A-Za-z0-9\s'’.&-]*$/.exec(
 			cleanedName,
 		);
 	if (romanizedTail) {
@@ -685,14 +696,39 @@ function cleanChannelArtist(channelName: string) {
 	return cleanedName || channelName;
 }
 
+function getCoverInfo(
+	title: string,
+	channelArtist: string | null,
+	description: string | null,
+): YouTubeTrackInfo | null {
+	const cover = parseYouTubeCover(
+		title,
+		channelArtist ?? '',
+		description ?? '',
+		useJapaneseTitleOrder,
+	);
+	if (!cover) {
+		return null;
+	}
+	return {
+		...cover,
+		track: Util.stripYtRomanization(cover.track),
+	};
+}
+
 function getTrackInfoFromTitle(): YouTubeTrackInfo {
 	const title = Util.getTextFromSelectors(videoTitleSelector);
 	const channelName = title ? getChannelName(false) : null;
-	const info = Util.getYtVideoTitleDetails(
-		title,
-		useJapaneseTitleOrder,
-		channelName ? cleanChannelArtist(channelName) : null,
-	);
+	const channelArtist = channelName ? cleanChannelArtist(channelName) : null;
+	const cover =
+		title && getCoverInfo(title, channelArtist, currentVideoDescription);
+	const info =
+		cover ||
+		Util.getYtVideoTitleDetails(
+			title,
+			useJapaneseTitleOrder,
+			channelArtist,
+		);
 	if (info.artist) {
 		return info;
 	}

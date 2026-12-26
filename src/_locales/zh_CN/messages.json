@@ -164,7 +164,7 @@
         "description": "Option label"
     },
     "optionYtJapaneseTitleOrderTitle": {
-        "message": "对于“曲名 / 歌い手”写法的标题以及翻唱视频，取分隔符之前的部分作为曲名，并使用频道名作为艺术家。“Artist - Track”写法的标题不受影响。",
+        "message": "日文标题顺序不明确时，按“曲名 / 歌手”解析。无法确认演唱者时使用频道名。即使关闭此选项，也会识别明确的翻唱署名。",
         "description": "Option title"
     },
     "optionYtGetTrackInfoFromYtMusic": {

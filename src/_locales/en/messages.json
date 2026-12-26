@@ -164,7 +164,7 @@
         "description": "Option label"
     },
     "optionYtJapaneseTitleOrderTitle": {
-        "message": "For titles written as \"曲名 / 歌い手\", and for covers, take the track name from before the separator and the artist from the channel name. Titles written as \"Artist - Track\" are unaffected.",
+        "message": "Read ambiguous Japanese titles as \"Track / Artist\" and use the channel when the performer is unclear. Explicit cover credits are recognized even when this option is off.",
         "description": "Option title"
     },
     "optionYtGetTrackInfoFromYtMusic": {
