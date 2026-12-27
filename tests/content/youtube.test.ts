@@ -24,7 +24,12 @@ let description: string | undefined;
 let channel: string | null;
 let collaborationChannel: string | null;
 let playerDetails:
-	| { videoId: string; author: string; channelId?: string }
+	| {
+			videoId: string;
+			author: string;
+			channelId?: string;
+			shortDescription?: string;
+	  }
 	| undefined;
 const findCollaborationChannel = vi.fn(() =>
 	collaborationChannel ? { textContent: collaborationChannel } : null,
@@ -194,6 +199,140 @@ it.each([true, false])(
 		).toBe('無重力で（ね！）');
 	},
 );
+
+const performanceSamples = [
+	{
+		id: 'DPosy6tgCgc',
+		title: 'ニセノカ - 高城みよ【Official Audio】',
+		author: '高城みよ Miyo Takashiro',
+		expected: {
+			artist: '高城みよ',
+			track: 'ニセノカ',
+			artistIsCredited: true,
+		},
+	},
+	{
+		id: 'yuofx589Ynw',
+		title: 'ゆらゆら帝国 / ゆらゆら帝国で考え中',
+		author: 'standlock777',
+		description:
+			'"ゆらゆら帝国 Tour 2001" at 日比谷野外音楽堂 on 20.May,2001',
+		expected: {
+			artist: 'ゆらゆら帝国',
+			track: 'ゆらゆら帝国で考え中',
+			artistIsCredited: true,
+		},
+	},
+];
+
+it.each([true, false])(
+	'uses credited performers before channel defaults with Japanese title order %s',
+	async (japaneseTitleOrder) => {
+		await loadConnector({ japaneseTitleOrder });
+		const [[filter]] = connector.applyFilter.mock.calls;
+		for (const sample of performanceSamples) {
+			videoId = metadataId = sample.id;
+			({ title, author: channel, description } = sample);
+			const info = connector.getTrackInfo();
+			expect.soft(info, sample.id).toMatchObject(sample.expected);
+			expect
+				.soft(filter.filterField('track', info.track ?? ''), sample.id)
+				.toBe(sample.expected.track);
+		}
+	},
+);
+
+it('uses the current player description when a concert upload has a collapsed description', async () => {
+	await loadConnector();
+	const concert = performanceSamples[1];
+	title = concert.title;
+	channel = concert.author;
+	playerDetails = {
+		videoId,
+		author: channel,
+		shortDescription: concert.description,
+	};
+	await import('@/connectors/youtube-dom-inject');
+	expect(connector.getTrackInfo()).toMatchObject(concert.expected);
+
+	videoId = metadataId = 'WA3hL4hDx9c';
+	title = 'ゆらゆら帝国 / 別の歌手';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: channel,
+		track: 'ゆらゆら帝国',
+	});
+});
+
+it('recognizes delimited live tags and credits on either side of a slash', async () => {
+	await loadConnector();
+	channel = 'Concert archive';
+	for (const videoTitle of [
+		'【LIVE】Band / Song',
+		'Band／Song (Live at Budokan)',
+		'Band - Song [Live 2001]',
+	]) {
+		title = videoTitle;
+		expect.soft(connector.getTrackInfo(), title).toMatchObject({
+			artist: 'Band',
+			track: 'Song',
+			artistIsCredited: true,
+		});
+	}
+	title = 'Song / Band';
+	description = 'Band live at Wembley';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'Band',
+		track: 'Song',
+		artistIsCredited: true,
+	});
+	description = undefined;
+	channel = 'Band';
+	title = 'Song / Band【ライブ映像】';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'Band',
+		track: 'Song',
+		artistIsCredited: true,
+	});
+});
+
+it('does not infer a concert credit from an uploader mismatch, a song name or an unrelated tour', async () => {
+	await loadConnector();
+	channel = 'Uploader';
+	title = 'Live and Let Die / Original';
+	for (description of [
+		undefined,
+		'Another Artist Tour 2001',
+		'Subscribe!\nOriginal Live at Wembley',
+		'Live and Let Die Tour dates and tickets',
+	]) {
+		expect.soft(connector.getTrackInfo(), description).toEqual({
+			artist: 'Uploader',
+			track: 'Live and Let Die',
+		});
+	}
+	title = '【歌ってみた】曲名 / 原曲者 (Live)';
+	description = '原曲者 live at Wembley';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'Uploader',
+		track: '曲名',
+	});
+});
+
+it.each([
+	'(Official Audio)',
+	'【OFFICIAL AUDIO】',
+	'[Official Audio]',
+	'（Official Audio）',
+])('checks a trailing artist after removing %s', async (label) => {
+	await loadConnector();
+	channel = '歌手 Singer';
+	title = `曲名（ね！） - 歌手${label}`;
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: '歌手',
+		track: '曲名（ね！）',
+		artistIsCredited: true,
+	});
+});
 
 it('credits the cover singer of a quoted song (H4sEqC6Glo0)', async () => {
 	await loadConnector();
@@ -371,6 +510,7 @@ it('handles cover credits before the channel has loaded', async () => {
 });
 
 it.each([
+	...performanceSamples,
 	{
 		title: 'ムーンライト / 星街すいせい covered by ReGLOSS 【歌ってみた / hololive DEV_IS】',
 		author: 'hololive ReGLOSS',
@@ -410,6 +550,8 @@ it.each([
 			videoDetails: {
 				title: sample.title,
 				author: sample.author,
+				shortDescription:
+					'description' in sample ? sample.description : undefined,
 				musicVideoType: 'MUSIC_VIDEO_TYPE_OMV',
 			},
 		}),

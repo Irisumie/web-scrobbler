@@ -1,6 +1,7 @@
 import type { BaseState, TrackInfoWithAlbum } from '@/core/types';
 import { isYouTubeChannelId } from '@/util/youtube-channel-id';
 import { parseYouTubeCover } from '@/util/youtube-cover';
+import { parseYouTubeLive } from '@/util/youtube-live';
 
 export {};
 
@@ -80,6 +81,7 @@ let playerAuthor: {
 	videoId: string;
 	author: string;
 	channelId: string | null;
+	description: string | null;
 } | null = null;
 
 const getTrackInfoFromYoutubeMusicCache: {
@@ -153,7 +155,7 @@ Connector.onScriptEvent = (event) => {
 		return;
 	}
 
-	const { type, videoId, author, channelId } = event.data;
+	const { type, videoId, author, channelId, shortDescription } = event.data;
 	if (
 		type !== 'YOUTUBE_PLAYER_AUTHOR' ||
 		typeof videoId !== 'string' ||
@@ -165,14 +167,19 @@ Connector.onScriptEvent = (event) => {
 	}
 
 	const id = isYouTubeChannelId(channelId) ? channelId : null;
+	const description =
+		typeof shortDescription === 'string'
+			? shortDescription.trim() || null
+			: null;
 	if (
 		playerAuthor?.videoId === videoId &&
 		playerAuthor.author === author &&
-		playerAuthor.channelId === id
+		playerAuthor.channelId === id &&
+		playerAuthor.description === description
 	) {
 		return;
 	}
-	playerAuthor = { videoId, author, channelId: id };
+	playerAuthor = { videoId, author, channelId: id, description };
 	Connector.onStateChanged();
 };
 
@@ -448,6 +455,10 @@ async function readConnectorOptions() {
 }
 
 function getVideoDescription() {
+	// A collapsed watch page can omit the concert or vocal credit entirely.
+	if (playerAuthor?.description && playerAuthor.videoId === getVideoId()) {
+		return playerAuthor.description;
+	}
 	return Util.getTextFromSelectors(videoDescriptionSelector)?.trim() ?? null;
 }
 
@@ -564,15 +575,15 @@ function getTrackInfoFromYoutubeMusic(): YouTubeTrackInfo | undefined {
 				const cached = getTrackInfoFromYoutubeMusicCache[videoId ?? ''];
 				cached.author = author;
 				const channelArtist = cleanChannelArtist(author);
-				const cover = getCoverInfo(
+				const performance = getPerformanceInfo(
 					title,
 					channelArtist,
 					typeof shortDescription === 'string'
 						? shortDescription
 						: null,
 				);
-				if (cover) {
-					cached.currentTrackInfo = cover;
+				if (performance) {
+					cached.currentTrackInfo = performance;
 					return;
 				}
 				const trailingCredit = Util.parseYtTitleWithTrailingArtist(
@@ -696,7 +707,7 @@ function cleanChannelArtist(channelName: string) {
 	return cleanedName || channelName;
 }
 
-function getCoverInfo(
+function getPerformanceInfo(
 	title: string,
 	channelArtist: string | null,
 	description: string | null,
@@ -708,7 +719,7 @@ function getCoverInfo(
 		useJapaneseTitleOrder,
 	);
 	if (!cover) {
-		return null;
+		return parseYouTubeLive(title, channelArtist, description);
 	}
 	return {
 		...cover,
@@ -720,10 +731,11 @@ function getTrackInfoFromTitle(): YouTubeTrackInfo {
 	const title = Util.getTextFromSelectors(videoTitleSelector);
 	const channelName = title ? getChannelName(false) : null;
 	const channelArtist = channelName ? cleanChannelArtist(channelName) : null;
-	const cover =
-		title && getCoverInfo(title, channelArtist, currentVideoDescription);
+	const performance =
+		title &&
+		getPerformanceInfo(title, channelArtist, currentVideoDescription);
 	const info =
-		cover ||
+		performance ||
 		Util.getYtVideoTitleDetails(
 			title,
 			useJapaneseTitleOrder,

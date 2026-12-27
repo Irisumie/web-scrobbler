@@ -20,6 +20,18 @@
 
 Web Scrobbler helps online music listeners to scrobble their playback history.
 
+## YouTube 识别增强版（Chrome / Edge）
+
+[下载已编译的扩展 ZIP](https://github.com/Irisumie/web-scrobbler/releases/download/youtube-v3.22.0-20261227.1/web-scrobbler-youtube-chrome.zip) · [查看所有版本](https://github.com/Irisumie/web-scrobbler/releases)
+
+这是基于 Web Scrobbler 3.22.0 的非官方版本，改进了 YouTube 日文标题、翻唱署名和现场录像识别。下方商店链接提供上游版本。
+
+1.  将 ZIP 完整解压到准备长期保留的文件夹。GitHub 自动生成的 `Source code` 是源码包。
+2.  在 Chrome 打开 `chrome://extensions/`，或在 Edge 打开 `edge://extensions/`，开启「开发者模式」。
+3.  点击「加载已解压的扩展程序」，选择直接包含 `manifest.json` 的文件夹。首次使用请在扩展中登录自己的音乐记录服务。
+
+更新时，将新版解压到原来的文件夹，在扩展管理页点击「重新加载」，再刷新已打开的 YouTube 页面。请只启用一个 Web Scrobbler，以免重复记录。
+
 ## Supported Services
 
 -   [Last.fm][LastFm]

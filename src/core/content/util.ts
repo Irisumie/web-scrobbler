@@ -807,7 +807,7 @@ const ytTitleCreditSeparators = new RegExp(
 );
 const ytTitlePrefixTagRegExp = /^((\[[^\]]+\])|(【[^】]+】))\s*-*\s*/i;
 const ytMusicVideoTagRegExp =
-	/[(［【][^(［【]*?((Music Video)|(MV)|(PV)).*?[】］)]/i;
+	/[(［【][^(［【]*?(?:Music Video|MV|PV).*?[】］)]|[(（［【[]\s*official\s+audio\s*[)）］】\]]\s*$/i;
 
 /**
  * Points at which a Japanese-style video title can be split, matched by

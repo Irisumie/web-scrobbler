@@ -6,6 +6,7 @@ type YouTubePlayer = HTMLElement & {
 			videoId?: string;
 			author?: string;
 			channelId?: string;
+			shortDescription?: string;
 		};
 	};
 };
@@ -23,6 +24,7 @@ function sendPlayerAuthor() {
 				type: 'YOUTUBE_PLAYER_AUTHOR',
 				videoId: details.videoId,
 				channelId: details.channelId,
+				shortDescription: details.shortDescription,
 				author,
 			},
 			location.origin,
