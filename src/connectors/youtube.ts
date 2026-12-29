@@ -2,6 +2,7 @@ import type { BaseState, TrackInfoWithAlbum } from '@/core/types';
 import { isYouTubeChannelId } from '@/util/youtube-channel-id';
 import { parseYouTubeCover } from '@/util/youtube-cover';
 import { parseYouTubeLive } from '@/util/youtube-live';
+import { parseYouTubeMusicVideo } from '@/util/youtube-mv';
 
 export {};
 
@@ -581,6 +582,7 @@ function getTrackInfoFromYoutubeMusic(): YouTubeTrackInfo | undefined {
 					typeof shortDescription === 'string'
 						? shortDescription
 						: null,
+					() => author,
 				);
 				if (performance) {
 					cached.currentTrackInfo = performance;
@@ -711,6 +713,7 @@ function getPerformanceInfo(
 	title: string,
 	channelArtist: string | null,
 	description: string | null,
+	readChannel: () => string | null,
 ): YouTubeTrackInfo | null {
 	const cover = parseYouTubeCover(
 		title,
@@ -718,13 +721,26 @@ function getPerformanceInfo(
 		description ?? '',
 		useJapaneseTitleOrder,
 	);
-	if (!cover) {
-		return parseYouTubeLive(title, channelArtist, description);
+	if (cover) {
+		return {
+			...cover,
+			track: Util.stripYtRomanization(cover.track),
+		};
 	}
-	return {
-		...cover,
-		track: Util.stripYtRomanization(cover.track),
-	};
+	const concert = parseYouTubeLive(title, channelArtist, description);
+	if (concert) {
+		return concert;
+	}
+	const mv = parseYouTubeMusicVideo(
+		title,
+		channelArtist,
+		readChannel,
+		description,
+	);
+	if (mv) {
+		return { ...mv, artist: mv.artist ?? channelArtist };
+	}
+	return null;
 }
 
 function getTrackInfoFromTitle(): YouTubeTrackInfo {
@@ -733,7 +749,12 @@ function getTrackInfoFromTitle(): YouTubeTrackInfo {
 	const channelArtist = channelName ? cleanChannelArtist(channelName) : null;
 	const performance =
 		title &&
-		getPerformanceInfo(title, channelArtist, currentVideoDescription);
+		getPerformanceInfo(
+			title,
+			channelArtist,
+			currentVideoDescription,
+			() => channelName ?? getChannelName(),
+		);
 	const info =
 		performance ||
 		Util.getYtVideoTitleDetails(
@@ -756,6 +777,10 @@ function getTrackInfoFromTitle(): YouTubeTrackInfo {
 }
 
 function filterYouTubeTrack(track: string) {
+	// Do not trim a quality label from inside an acronym like PHD or ADHD.
+	if (/^[A-Z]+HD$/.test(track.trim())) {
+		return track.trim();
+	}
 	if (!track.includes('（')) {
 		return MetadataFilter.youtube(track);
 	}

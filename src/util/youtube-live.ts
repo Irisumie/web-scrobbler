@@ -3,6 +3,8 @@
 const liveTag =
 	/[【［[(（]\s*(?:live(?:\s+(?:at|from|in)\s+[^】］\])）]+|\s+\d{4})?|ライブ映像|ライヴ映像|现场版|現場版)\s*[】］\])）]/i;
 const separator = /／|\s+(?:\/|[-–—]+)\s+/;
+const firstTakeTitle =
+	/^(\S.*?)\s+[-–—－]\s+(\S.*?)\s*[/／]\s*THE\s+FIRST\s+TAKE$/i;
 
 function comparable(text: string) {
 	return text.normalize('NFKC').trim().toLowerCase();
@@ -19,7 +21,7 @@ function namesPerformer(heading: string, name: string) {
 }
 
 /**
- * Resolve a two-part concert title without treating the uploader as the band.
+ * Resolve a performance title without treating the uploader as the band.
  * A matching show credit can disambiguate either order, even for ordinary
  * uploads of old concerts that were never streamed on YouTube.
  */
@@ -28,6 +30,17 @@ export function parseYouTubeLive(
 	channelArtist: string | null,
 	description: string | null,
 ) {
+	// In "Artist - Song / THE FIRST TAKE" the channel is the show.
+	// Other trailing channel names can be real performer credits.
+	const firstTake = firstTakeTitle.exec(title.trim());
+	if (firstTake) {
+		return {
+			artist: firstTake[1].replace(/\u00a0/g, ' '),
+			track: firstTake[2].replace(/\u00a0/g, ' '),
+			artistIsCredited: true,
+		};
+	}
+
 	const untagged = title.replace(liveTag, '');
 	const hasLabel = untagged !== title;
 	if (!hasLabel && !description) {

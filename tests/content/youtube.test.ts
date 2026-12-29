@@ -4,6 +4,7 @@ import * as MetadataFilter from '@web-scrobbler/metadata-filter';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import '#/mocks/webextension-polyfill';
 import coverSamples from './youtube-covers.json';
+import originalSamples from '#/content/youtube-originals.json';
 
 type PageMessage = Pick<MessageEvent<unknown>, 'data' | 'origin' | 'source'>;
 
@@ -143,6 +144,80 @@ it.each([true, false])(
 	},
 );
 
+it.each([true, false])(
+	'checks Japanese originals after connector filtering with title order %s',
+	async (japaneseTitleOrder) => {
+		await loadConnector({ japaneseTitleOrder });
+		const [[filter]] = connector.applyFilter.mock.calls;
+		const normalize = (value: string) => value.trim().normalize('NFC');
+		const scores = new Map<
+			string,
+			{ videos: number; artist: number; track: number; both: number }
+		>();
+		const ids = new Set<string>();
+		const misses: Record<string, string> = {};
+		for (const sample of originalSamples) {
+			const { id, kind, split } = sample;
+			expect(ids.has(id), id).toBe(false);
+			ids.add(id);
+			videoId = metadataId = id;
+			({ title, channel } = sample);
+			const info = connector.getTrackInfo();
+			const artist = normalize(
+				filter.filterField('artist', info.artist ?? ''),
+			);
+			const track = normalize(
+				filter.filterField('track', info.track ?? ''),
+			);
+			const matchArtist = artist === normalize(sample.artist);
+			const matchTrack = track === normalize(sample.track);
+			const key = `${split} / ${kind}`;
+			const score = scores.get(key) ?? {
+				videos: 0,
+				artist: 0,
+				track: 0,
+				both: 0,
+			};
+			score.videos++;
+			score.artist += Number(matchArtist);
+			score.track += Number(matchTrack);
+			score.both += Number(matchArtist && matchTrack);
+			scores.set(key, score);
+			if (!matchArtist && !matchTrack) {
+				misses[id] = 'both';
+			} else if (!matchArtist || !matchTrack) {
+				misses[id] = matchArtist ? 'track' : 'artist';
+			}
+		}
+		if (process.env.YOUTUBE_REPORT) {
+			console.table(Object.fromEntries(scores));
+		}
+		// Score every row. Review changes to the exact set of missed fields,
+		// including improvements, so equal totals cannot conceal regressions.
+		expect(misses).toEqual({
+			M2cckDmNLMI: 'track',
+			'7JANm3jOb2k': 'artist',
+			mwTmvdIeYnE: 'track',
+			kKOkybfh9bE: 'artist',
+			PdfdOhYVU40: 'artist',
+			'1U7KFKO5GPo': 'artist',
+			xxFkW3PCT5M: 'both',
+			teSQphExzBU: 'artist',
+			...(japaneseTitleOrder
+				? { '51CH3dPaWXc': 'both', 'Eze6-eHmtJg': 'both' }
+				: { lxx_nwm_8PU: 'both', yNw89sQOKas: 'both' }),
+		});
+	},
+);
+
+it('keeps HD inside song acronyms and removes a separate quality label', async () => {
+	await loadConnector();
+	const [[filter]] = connector.applyFilter.mock.calls;
+	expect(filter.filterField('track', 'PHD')).toBe('PHD');
+	expect(filter.filterField('track', 'ADHD')).toBe('ADHD');
+	expect(filter.filterField('track', 'Song HD')).toBe('Song');
+});
+
 it('uses the ordinary channel or the song artist before looking up a player author', async () => {
 	await loadConnector();
 	channel = '鏑木ろこ / Kaburaki Roco【にじさんじ】';
@@ -223,6 +298,39 @@ const performanceSamples = [
 			artistIsCredited: true,
 		},
 	},
+	{
+		id: '8bHnoEoobNY',
+		title: '「わたしたちのオカルト」Music Video - NOMELON NOLEMON',
+		author: 'ツミキ / NOMELON NOLEMON',
+		expected: {
+			artist: 'NOMELON NOLEMON',
+			track: 'わたしたちのオカルト',
+			artistIsCredited: true,
+		},
+	},
+	{
+		id: 'mZDAC5Sl2hw',
+		// YouTube uses non-breaking spaces even within the series name.
+		title: '星街すいせい\u00a0-\u00a0だって僕は\u00a0/\u00a0THE\u00a0FIRST\u00a0TAKE',
+		author: 'THE FIRST TAKE',
+		description:
+			'「THE FIRST TAKE」は、一発撮りのパフォーマンスを鮮明に切り取るYouTubeチャンネル。',
+		expected: {
+			artist: '星街すいせい',
+			track: 'だって僕は',
+			artistIsCredited: true,
+		},
+	},
+	{
+		id: 'FLLYJMmmGsE',
+		title: 'MV 「魚類による考古学」/ Shannon feat. GUMI',
+		author: 'シャノン / Shannon Official',
+		expected: {
+			artist: 'シャノン',
+			track: '魚類による考古学',
+			artistIsCredited: true,
+		},
+	},
 ];
 
 it.each([true, false])(
@@ -236,11 +344,209 @@ it.each([true, false])(
 			const info = connector.getTrackInfo();
 			expect.soft(info, sample.id).toMatchObject(sample.expected);
 			expect
+				.soft(
+					filter.filterField('artist', info.artist ?? ''),
+					sample.id,
+				)
+				.toBe(sample.expected.artist);
+			expect
 				.soft(filter.filterField('track', info.track ?? ''), sample.id)
 				.toBe(sample.expected.track);
 		}
 	},
 );
+
+it.each([
+	['ep5rirX1yqo', 'YOASOBI - 群青  / THE FIRST TAKE', 'YOASOBI', '群青'],
+	['MpYy6wwqxoo', 'LiSA - 紅蓮華 / THE FIRST TAKE', 'LiSA', '紅蓮華'],
+	[
+		'gtG9n7iuqas',
+		'星街すいせい - Stellar Stellar / THE FIRST TAKE',
+		'星街すいせい',
+		'Stellar Stellar',
+	],
+])(
+	'reads THE FIRST TAKE credits with or without the byline (%s)',
+	async (id, videoTitle, artist, track) => {
+		await loadConnector();
+		videoId = metadataId = id;
+		title = videoTitle;
+		for (channel of [null, 'THE FIRST TAKE']) {
+			expect(connector.getTrackInfo()).toMatchObject({
+				artist,
+				track,
+				artistIsCredited: true,
+			});
+		}
+	},
+);
+
+it('keeps separators within credits and only removes the show suffix', async () => {
+	await loadConnector();
+	title = 'r-906 & AC/DC – A\u00a0B - C ／ THE FIRST TAKE';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'r-906 & AC/DC',
+		track: 'A B - C',
+		artistIsCredited: true,
+	});
+	channel = 'Singer';
+	title = 'A - B / Singer';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'Singer',
+		track: 'A - B',
+		artistIsCredited: true,
+	});
+});
+
+it.each([
+	['3rN0hgnuKig', 'MV「死について」 / Shannon feat. GUMI', '死について'],
+	[
+		'XYHPQkEvK2M',
+		'MV「アポロは宇宙を知らない」 / Shannon feat. GUMI',
+		'アポロは宇宙を知らない',
+	],
+	[
+		'wR8gMHnyz1w',
+		'MV 「アンダーグラウンドと地生魚」 / Shannon feat. GUMI',
+		'アンダーグラウンドと地生魚',
+	],
+	[
+		'jMIz3MW7qZM',
+		'MV「こわいものがみたい」/ Shannon feat. GUMI',
+		'こわいものがみたい',
+	],
+])(
+	'matches the producer to a bilingual MV channel (%s)',
+	async (id, videoTitle, track) => {
+		await loadConnector();
+		videoId = metadataId = id;
+		title = videoTitle;
+		channel = 'シャノン / Shannon Official';
+		expect(connector.getTrackInfo()).toMatchObject({
+			artist: 'シャノン',
+			track,
+			artistIsCredited: true,
+		});
+	},
+);
+
+it('requires a matching alias before using the local name of an MV producer', async () => {
+	await loadConnector();
+	title = 'Official PV 『A / B』／Sample feat. 初音ミク';
+	channel = 'レーベル / Label Official';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'Sample feat. 初音ミク',
+		track: 'A / B',
+		artistIsCredited: true,
+	});
+	channel = 'サンプル / Sample Official';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'サンプル',
+		track: 'A / B',
+	});
+	title = 'MV 「曲名」 / Sample feat. Guest';
+	expect(connector.getTrackInfo().artist).toBe('Sample feat. Guest');
+});
+
+it('uses the player channel to confirm a producer when the byline is missing', async () => {
+	await loadConnector();
+	videoId = metadataId = 'FLLYJMmmGsE';
+	title = 'MV 「魚類による考古学」/ Shannon feat. GUMI';
+	playerDetails = { videoId, author: 'シャノン / Shannon Official' };
+	expect(connector.getTrackInfo().artist).toBe('Shannon feat. GUMI');
+	expect(connector.injectScript).toHaveBeenCalledWith(
+		'connectors/youtube-dom-inject.js',
+	);
+	await import('@/connectors/youtube-dom-inject');
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'シャノン',
+		track: '魚類による考古学',
+		artistIsCredited: true,
+	});
+});
+
+it.each([
+	'MV 「曲名」',
+	'Official PV 『曲名』 4K',
+	'Music Video 「曲名」 (字幕付き)',
+])(
+	'leaves the channel artist editable when only a format label precedes the song: %s',
+	async (videoTitle) => {
+		await loadConnector();
+		title = videoTitle;
+		channel = 'Uploader';
+		expect(connector.getTrackInfo()).toEqual({
+			artist: 'Uploader',
+			track: '曲名',
+		});
+	},
+);
+
+it('reads quoted MV credits before the channel loads and preserves punctuation', async () => {
+	await loadConnector();
+	title = '『A - B（ね！）』 Official MV / r-906';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'r-906',
+		track: 'A - B（ね！）',
+		artistIsCredited: true,
+	});
+	title = 'Artist「Music Video」';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'Artist',
+		track: 'Music Video',
+	});
+});
+
+it.each([true, false])(
+	'keeps human guests and ambiguous words in originals with Japanese title order %s',
+	async (japaneseTitleOrder) => {
+		await loadConnector({ japaneseTitleOrder });
+		channel = '作曲者';
+		for (const track of [
+			'Flower',
+			'夜 feat. suis',
+			'空 feat. 初音ミク & Guest',
+			'歌 (Acoustic Version)',
+			'歌 / Live',
+		]) {
+			title = `作曲者 - ${track}`;
+			expect.soft(connector.getTrackInfo(), title).toMatchObject({
+				artist: '作曲者',
+				track,
+			});
+		}
+		title = '【LIVE】作曲者 / 楽曲';
+		expect(connector.getTrackInfo()).toMatchObject({
+			artist: '作曲者',
+			track: '楽曲',
+		});
+		title = '歌 / 初音ミク';
+		expect(connector.getTrackInfo()).toEqual({
+			artist: '作曲者',
+			track: '歌',
+		});
+	},
+);
+
+it('only uses a release heading that agrees with the song on the page', async () => {
+	await loadConnector();
+	channel = 'spitzclips';
+	title = 'スピッツ / ロビンソン';
+	description = '11th single 「ロビンソン」';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: 'スピッツ',
+		track: 'ロビンソン',
+	});
+	channel = 'Kenshi Yonezu  米津玄師';
+	title = '米津玄師 Kenshi Yonezu - KICKBACK';
+	description = 'New Single「KICK BACK」2022.11.23 Release';
+	expect(connector.getTrackInfo()).toMatchObject({
+		artist: '米津玄師',
+		track: 'KICK BACK',
+	});
+	description = 'New Single「Other Song」';
+	expect(connector.getTrackInfo().track).toBe('KICKBACK');
+});
 
 it('uses the current player description when a concert upload has a collapsed description', async () => {
 	await loadConnector();
@@ -419,6 +725,7 @@ it.each([true, false])(
 			'Covered in Rain',
 			'Undercover',
 			'Song (Live Version)',
+			'THE FIRST TAKE',
 		]) {
 			title = `Artist - ${track}`;
 			expect
@@ -511,6 +818,24 @@ it('handles cover credits before the channel has loaded', async () => {
 
 it.each([
 	...performanceSamples,
+	{
+		title: 'DECO*27 - ラビットホール feat. 初音ミク',
+		author: 'DECO*27',
+		expected: {
+			artist: 'DECO*27',
+			track: 'ラビットホール',
+			artistIsCredited: true,
+		},
+	},
+	{
+		title: '神っぽいな / ピノキオピー feat. 初音ミク',
+		author: 'ピノキオピー',
+		expected: {
+			artist: 'ピノキオピー',
+			track: '神っぽいな',
+			artistIsCredited: true,
+		},
+	},
 	{
 		title: 'ムーンライト / 星街すいせい covered by ReGLOSS 【歌ってみた / hololive DEV_IS】',
 		author: 'hololive ReGLOSS',

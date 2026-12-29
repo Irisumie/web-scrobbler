@@ -1047,7 +1047,10 @@ export function getYtVideoTitleDetails(
 	title = title.replace(/[(［【]((オリジナル)|(東方)).*?[】］)]+?/, '');
 
 	// MV/PV if followed by an opening/closing bracket
-	title = title.replace(/((?:Music Video)|MV|PV)([「［【『』】］」])/i, '$2');
+	title = title.replace(
+		/(?<![「『])((?:Music Video)|MV|PV)([「［【『』】］」])/i,
+		'$2',
+	);
 
 	// MV/PV if ending and with whitespace in front
 	title = title.replace(/\s+(MV|PV)$/i, '');
@@ -1070,6 +1073,13 @@ export function getYtVideoTitleDetails(
 		if (artistTrack) {
 			artist = artistTrack[regExp.groups.artist];
 			track = artistTrack[regExp.groups.track];
+			// A format label before a quoted song isn't a performer credit.
+			// Keep channel defaults available when the rest is unrecognised.
+			if (
+				/^(?:official\s+)?(?:music\s+video|mv|pv)$/i.test(artist.trim())
+			) {
+				return { artist: null, track };
+			}
 			if (!isArtistTrackEmpty({ artist, track })) {
 				return { artist, track, artistIsCredited: true };
 			}
